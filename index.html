@@ -12924,6 +12924,87 @@ function initAuth() {
       }
     });
 
+    async function insertSampleRequestToSupabase(payload) {
+      if (typeof sbClient === 'undefined' || !sbClient) {
+        return { ok: false, error: 'Supabase DB 연결이 초기화되지 않았습니다.' };
+      }
+
+      const isJwtError = (err) => {
+        const msg = String((err && (err.message || err.code || err.hint)) || '').toLowerCase();
+        return msg.includes('jwt') || msg.includes('pgrst301') || msg.includes('issued at future');
+      };
+
+      // 1차 시도: 현재 Supabase 세션으로 직접 저장
+      let lastErr = null;
+      try {
+        const { error } = await sbClient.from('sample_requests').insert([payload]);
+        if (!error) return { ok: true };
+        lastErr = error;
+      } catch (err) {
+        lastErr = err;
+      }
+
+      // JWT 시계 오차(JWT issued at future) 또는 만료(JWT expired) 시 자동 복구 재시도
+      if (isJwtError(lastErr)) {
+        const errMsgLower = String((lastErr && lastErr.message) || '').toLowerCase();
+
+        // (a) JWT issued at future: Supabase Auth ↔ PostgREST 간 미세 시계 오차 해소 대기 후 재시도
+        if (errMsgLower.includes('future')) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          try {
+            const { error } = await sbClient.from('sample_requests').insert([payload]);
+            if (!error) return { ok: true };
+            lastErr = error;
+          } catch (err) {
+            lastErr = err;
+          }
+        } else if (errMsgLower.includes('expired')) {
+          // (b) JWT expired: 세션 토큰 갱신 후 재시도
+          try {
+            await sbClient.auth.refreshSession();
+            const { error } = await sbClient.from('sample_requests').insert([payload]);
+            if (!error) return { ok: true };
+            lastErr = error;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+
+        // (c) 여전히 JWT 오류가 지속되면 ANON KEY로 Supabase REST API 직접 저장 시도
+        if (isJwtError(lastErr) && typeof SUPABASE_URL === 'string' && typeof SUPABASE_ANON_KEY === 'string') {
+          try {
+            const restRes = await fetch(`${SUPABASE_URL}/rest/v1/sample_requests`, {
+              method: 'POST',
+              headers: {
+                'apikey': SUPABASE_ANON_KEY,
+                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+              },
+              body: JSON.stringify([payload])
+            });
+            if (restRes.ok) {
+              return { ok: true };
+            }
+            let restErrMsg = `HTTP ${restRes.status}`;
+            try {
+              const restJson = await restRes.json();
+              if (restJson && restJson.message) restErrMsg = restJson.message;
+            } catch (_) {}
+            lastErr = new Error(restErrMsg);
+          } catch (restErr) {
+            lastErr = restErr;
+          }
+        }
+      }
+
+      console.error('[SOCSOC] sample_requests 테이블 저장 오류:', lastErr);
+      return {
+        ok: false,
+        error: (lastErr && lastErr.message) ? lastErr.message : 'DB 저장 오류'
+      };
+    }
+
     async function handleSampleRequestSubmit(event) {
       event.preventDefault();
       const submitBtn = document.getElementById('sampleSubmitBtn');
@@ -12982,31 +13063,16 @@ function initAuth() {
         msgEl.textContent = '';
       }
 
-      let dbErrorDetail = '';
       let emailSent = false;
       let emailErrorDetail = '';
 
       try {
         // 1. 반드시 Supabase sample_requests 테이블에 먼저 저장 (실패 시 메일 발송 API를 호출하지 않고 중단)
-        if (typeof sbClient === 'undefined' || !sbClient) {
-          dbErrorDetail = 'Supabase DB 연결이 초기화되지 않았습니다.';
-        } else {
-          try {
-            const { error: dbErr } = await sbClient.from('sample_requests').insert([payload]);
-            if (dbErr) {
-              dbErrorDetail = dbErr.message || 'DB 저장 오류';
-              console.error('[SOCSOC] sample_requests 테이블 저장 오류:', dbErr);
-            }
-          } catch (err) {
-            dbErrorDetail = (err && err.message) ? err.message : 'DB 저장 예외';
-            console.error('[SOCSOC] sample_requests 테이블 저장 예외:', err);
-          }
-        }
-
-        if (dbErrorDetail) {
+        const dbResult = await insertSampleRequestToSupabase(payload);
+        if (!dbResult.ok) {
           if (msgEl) {
             msgEl.className = 'text-xs font-semibold p-2.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 block';
-            msgEl.textContent = `DB 저장에 실패하여 요청이 접수되지 않았습니다. 잠시 후 다시 시도해주세요. (${dbErrorDetail})`;
+            msgEl.textContent = `DB 저장에 실패하여 요청이 접수되지 않았습니다. 잠시 후 다시 시도해주세요. (${dbResult.error})`;
           }
           return;
         }
