@@ -12,7 +12,7 @@
   </script>
 
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
   <title>속속노트 | 화장품 배합비 계산기 &amp; 전성분 분석기 &amp; 가이드 처방</title>
   
   <!-- Favicon Icons -->
@@ -267,6 +267,32 @@
         width: 100% !important;
         max-width: 100vw !important;
         overflow-x: hidden !important;
+        -webkit-text-size-adjust: 100% !important;
+      }
+      header {
+        width: 100% !important;
+        max-width: 100vw !important;
+        overflow-x: hidden !important;
+      }
+      /* iOS/모바일 브라우저 입력창 포커스 시 자동 화면 확대(16px 미만) 원천 방지 */
+      #authModal input,
+      #authModal textarea,
+      #authModal select,
+      #myPageModal input,
+      #myPageModal textarea,
+      #myPageModal select,
+      #sampleRequestModal input,
+      #sampleRequestModal textarea,
+      #sampleRequestModal select,
+      #newRecipeModal input,
+      #newRecipeModal textarea,
+      #newRecipeModal select,
+      #editRecipeModal input,
+      #editRecipeModal textarea,
+      #editRecipeModal select,
+      #searchInput,
+      #rawTextarea {
+        font-size: 16px !important;
       }
       .custom-scrollbar, .overflow-x-auto, .overflow-y-auto {
         -webkit-overflow-scrolling: touch !important;
@@ -1097,25 +1123,25 @@
 <body class="bg-white text-slate-900 antialiased h-screen h-[100dvh] flex flex-col overflow-hidden mode-analyzer">
 
   <!-- Top Global Navbar -->
-  <header class="bg-white border-b border-slate-200 px-3 sm:px-6 py-2 sm:py-2.5 shrink-0 grid grid-cols-[1fr_auto] md:flex md:flex-row md:items-center md:justify-between gap-x-2 gap-y-2 shadow-[0_1px_4px_rgba(15,33,55,0.03)] z-20">
+  <header class="w-full max-w-full overflow-x-hidden bg-white border-b border-slate-200 px-3 sm:px-6 py-2 sm:py-2.5 shrink-0 grid grid-cols-[minmax(0,1fr)_auto] md:flex md:flex-row md:items-center md:justify-between gap-x-2 gap-y-2 shadow-[0_1px_4px_rgba(15,33,55,0.03)] z-20">
     <!-- Brand / Logo (Mobile: Col 1 Row 1, Desktop: Order 1) -->
-    <div onclick="goHome()" class="flex items-center gap-2 sm:gap-3 cursor-pointer select-none hover:opacity-90 transition shrink-0 md:order-1" title="홈으로 이동">
+    <div onclick="goHome()" class="flex items-center gap-1.5 sm:gap-3 cursor-pointer select-none hover:opacity-90 transition min-w-0 shrink-0 md:order-1" title="홈으로 이동">
       <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl sm:rounded-2xl bg-[#0f2137] flex items-center justify-center text-white font-black text-base sm:text-lg shadow-[0_2px_8px_rgba(15,33,55,0.25)] shrink-0">
         S
       </div>
       <div class="min-w-0">
         <div class="flex items-center gap-1.5 sm:gap-2">
-          <span class="text-sm sm:text-base font-black text-slate-900 tracking-tight whitespace-nowrap">속속 <span class="text-[#0f2137] font-extrabold">(SOCSOC)</span></span>
-          <span class="bg-slate-100 text-[#0f2137] text-[9px] sm:text-[10px] font-black px-1.5 sm:px-2 py-0.5 rounded-md border border-slate-200 shrink-0">R&D LAB</span>
+          <span class="text-sm sm:text-base font-black text-slate-900 tracking-tight whitespace-nowrap">속속 <span class="text-[#0f2137] font-extrabold hidden sm:inline">(SOCSOC)</span></span>
+          <span class="bg-slate-100 text-[#0f2137] text-[9px] sm:text-[10px] font-black px-1.5 sm:px-2 py-0.5 rounded-md border border-slate-200 shrink-0 hidden sm:inline">R&D LAB</span>
         </div>
         <p class="text-[10px] sm:text-[11px] text-slate-400 font-medium truncate hidden sm:block">화장품 가이드 처방 & 전성분 분석 플랫폼</p>
       </div>
     </div>
 
     <!-- Top Right Actions (Mobile: Col 2 Row 1, Desktop: Order 3) -->
-    <div class="flex items-center gap-1.5 sm:gap-2 justify-self-end md:order-3 shrink-0">
+    <div class="flex items-center gap-1 sm:gap-2 justify-self-end md:order-3 shrink-0 max-w-full">
       <!-- Auth Header Area (인쇄 좌측 로그인 아이콘 / 프로필) -->
-      <div id="authHeaderArea" class="flex items-center gap-1.5 sm:gap-2">
+      <div id="authHeaderArea" class="flex items-center gap-1 sm:gap-2">
         <button onclick="openAuthModal('login')" class="px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold bg-[#0f2137] hover:bg-[#1e3a5f] text-white rounded-lg shadow-sm transition flex items-center gap-1 sm:gap-1.5 active:scale-95 cursor-pointer" title="로그인 / 회원가입">
           <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd"></path></svg>
           <span>로그인</span>
@@ -1123,7 +1149,7 @@
       </div>
 
       <!-- Print Button (로그인 우측) -->
-      <button onclick="handlePrint()" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg shadow-2xs transition flex items-center gap-1 sm:gap-1.5 shrink-0" title="화면 인쇄">
+      <button onclick="handlePrint()" class="px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg shadow-2xs transition flex items-center gap-1 sm:gap-1.5 shrink-0" title="화면 인쇄">
         <svg class="w-3.5 h-3.5 fill-none stroke-current stroke-2" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"></path></svg>
         <span class="hidden sm:inline">인쇄</span>
       </button>
@@ -5599,19 +5625,19 @@
             <span class="hidden sm:inline">마이페이지</span>
             <span class="sm:hidden">MY</span>
           </button>
-          <div class="flex items-center gap-1 sm:gap-2 pl-1 border-l border-neutral-200">
-            <div class="flex items-center gap-1 sm:gap-1.5 text-xs">
+          <div class="flex items-center gap-1 sm:gap-2 sm:pl-1 sm:border-l border-neutral-200">
+            <div class="hidden sm:flex items-center gap-1.5 text-xs">
               <span class="w-6 h-6 rounded-full ${isAdminUser ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-[#0f2137]'} font-black flex items-center justify-center text-[11px] shadow-2xs shrink-0">
                 ${displayName.charAt(0).toUpperCase()}
               </span>
-              <span class="font-bold text-neutral-800 text-xs hidden sm:inline">
+              <span class="font-bold text-neutral-800 text-xs">
                 ${displayName}
               </span>
               <span class="text-[10px] ${roleClass} px-1.5 sm:px-2 py-0.5 rounded-md border hidden md:inline">
                 ${roleBadge}
               </span>
             </div>
-            <button onclick="logoutUser()" class="px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 rounded-md transition whitespace-nowrap" title="로그아웃">
+            <button onclick="logoutUser()" class="px-1.5 sm:px-2 py-1 text-[11px] font-semibold text-neutral-500 sm:text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 rounded-md transition whitespace-nowrap" title="로그아웃">
               로그아웃
             </button>
           </div>
@@ -5756,9 +5782,21 @@
       }
     }
 
+    function resetMobileViewportZoom() {
+      try {
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+        if (window.innerWidth < 768) {
+          window.scrollTo(0, 0);
+        }
+      } catch (_) {}
+    }
+
     function closeAuthModal() {
       document.getElementById('authModal').classList.add('hidden');
       clearAuthFormInputs();
+      resetMobileViewportZoom();
     }
 
     function switchAuthTab(tab, preserveValues = false) {
@@ -7005,6 +7043,7 @@
       renderAuthHeader();
       updateRecipeEditButtonVisibility();
       updateSaveGuideRecipeBtnState(currentRecipe);
+      resetMobileViewportZoom();
       showToast('로그아웃 되었습니다.');
     }
 
@@ -7073,6 +7112,7 @@
     function closeMyPageModal() {
       document.getElementById('myPageModal').classList.add('hidden');
       toggleWithdrawSection(false);
+      resetMobileViewportZoom();
     }
 
     // ==========================================
@@ -12878,6 +12918,7 @@
       if (notesInput) notesInput.value = '';
       const companyInput = document.getElementById('sampleCompanyName');
       if (companyInput) companyInput.value = '';
+      resetMobileViewportZoom();
     }
 
     // ESC 키 입력 시 샘플 요청 모달 닫기
