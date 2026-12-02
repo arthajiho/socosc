@@ -1125,7 +1125,7 @@
       <!-- Print Button (로그인 우측) -->
       <button onclick="handlePrint()" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg shadow-2xs transition flex items-center gap-1 sm:gap-1.5 shrink-0" title="화면 인쇄">
         <svg class="w-3.5 h-3.5 fill-none stroke-current stroke-2" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"></path></svg>
-        <span class="hidden xs:inline sm:inline">인쇄</span>
+        <span class="hidden sm:inline">인쇄</span>
       </button>
     </div>
 
@@ -1677,7 +1677,7 @@
 
               <!-- 샘플 프리셋 버튼 -->
               <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <span class="text-xs text-neutral-400 font-bold hidden xs:inline">테스트 프리셋:</span>
+                <span class="text-xs text-neutral-400 font-bold hidden sm:inline">테스트 프리셋:</span>
                 <button type="button" onclick="loadSample('cream')" class="text-xs px-2.5 sm:px-3 py-1 rounded-lg bg-neutral-100 hover:bg-slate-50 hover:text-[#0f2137] hover:border-slate-300 border border-transparent text-neutral-700 font-bold transition cursor-pointer">
                   수분크림
                 </button>
@@ -5573,8 +5573,9 @@ function initAuth() {
             <span class="sm:hidden">연구노트</span>
             <span class="bg-slate-200 text-[#0f2137] text-[10px] font-black px-1.5 py-0.2 rounded-md">${totalSaved}</span>
           </button>
-          <button onclick="openMyPageModal()" class="px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-700 rounded-lg shadow-2xs transition active:scale-95 hidden xs:inline-flex" title="마이페이지 열기">
-            MY
+          <button onclick="openMyPageModal()" class="px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-700 rounded-lg shadow-2xs transition active:scale-95 inline-flex items-center whitespace-nowrap cursor-pointer" title="마이페이지 열기">
+            <span class="hidden sm:inline">마이페이지</span>
+            <span class="sm:hidden">MY</span>
           </button>
           <div class="flex items-center gap-1 sm:gap-2 pl-1 border-l border-neutral-200">
             <div class="flex items-center gap-1 sm:gap-1.5 text-xs">
@@ -12946,32 +12947,10 @@ function initAuth() {
 
       // JWT 시계 오차(JWT issued at future) 또는 만료(JWT expired) 시 자동 복구 재시도
       if (isJwtError(lastErr)) {
-        const errMsgLower = String((lastErr && lastErr.message) || '').toLowerCase();
+        const origJwtErrMsg = String((lastErr && lastErr.message) || '').toLowerCase();
 
-        // (a) JWT issued at future: Supabase Auth ↔ PostgREST 간 미세 시계 오차 해소 대기 후 재시도
-        if (errMsgLower.includes('future')) {
-          await new Promise(resolve => setTimeout(resolve, 2000));
-          try {
-            const { error } = await sbClient.from('sample_requests').insert([payload]);
-            if (!error) return { ok: true };
-            lastErr = error;
-          } catch (err) {
-            lastErr = err;
-          }
-        } else if (errMsgLower.includes('expired')) {
-          // (b) JWT expired: 세션 토큰 갱신 후 재시도
-          try {
-            await sbClient.auth.refreshSession();
-            const { error } = await sbClient.from('sample_requests').insert([payload]);
-            if (!error) return { ok: true };
-            lastErr = error;
-          } catch (err) {
-            lastErr = err;
-          }
-        }
-
-        // (c) 여전히 JWT 오류가 지속되면 ANON KEY로 Supabase REST API 직접 저장 시도
-        if (isJwtError(lastErr) && typeof SUPABASE_URL === 'string' && typeof SUPABASE_ANON_KEY === 'string') {
+        // (a) 대기 시간 없이 즉시 ANON KEY로 Supabase REST API 직접 저장 시도 (체감 지연 최소화)
+        if (typeof SUPABASE_URL === 'string' && typeof SUPABASE_ANON_KEY === 'string') {
           try {
             const restRes = await fetch(`${SUPABASE_URL}/rest/v1/sample_requests`, {
               method: 'POST',
@@ -12994,6 +12973,27 @@ function initAuth() {
             lastErr = new Error(restErrMsg);
           } catch (restErr) {
             lastErr = restErr;
+          }
+        }
+
+        // (b) ANON REST 저장이 RLS 등으로 거부된 경우에만 세션 기반 재시도 수행
+        if (origJwtErrMsg.includes('future')) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          try {
+            const { error } = await sbClient.from('sample_requests').insert([payload]);
+            if (!error) return { ok: true };
+            lastErr = error;
+          } catch (err) {
+            lastErr = err;
+          }
+        } else if (origJwtErrMsg.includes('expired')) {
+          try {
+            await sbClient.auth.refreshSession();
+            const { error } = await sbClient.from('sample_requests').insert([payload]);
+            if (!error) return { ok: true };
+            lastErr = error;
+          } catch (err) {
+            lastErr = err;
           }
         }
       }
@@ -13063,9 +13063,6 @@ function initAuth() {
         msgEl.textContent = '';
       }
 
-      let emailSent = false;
-      let emailErrorDetail = '';
-
       try {
         // 1. 반드시 Supabase sample_requests 테이블에 먼저 저장 (실패 시 메일 발송 API를 호출하지 않고 중단)
         const dbResult = await insertSampleRequestToSupabase(payload);
@@ -13077,36 +13074,25 @@ function initAuth() {
           return;
         }
 
-        // 2. Supabase DB 저장 성공 이후에만 관리자 네이버 이메일 알림 API 호출
+        // 2. Supabase DB 저장 성공 직후 관리자 네이버 이메일 알림 API 호출 (SMTP 대기로 UI가 멈추지 않도록 비동기 keepalive 전송)
         try {
-          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
-
-          const res = await fetch('/api/send-sample-email', {
+          fetch('/api/send-sample-email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
-            signal: controller ? controller.signal : undefined
+            keepalive: true
+          }).then(async (res) => {
+            let resJson = null;
+            try { resJson = await res.json(); } catch (_) {}
+            if (!res.ok || (resJson && resJson.success === false)) {
+              const detail = (resJson && resJson.error) ? resJson.error : `HTTP ${res.status}`;
+              console.warn('[SOCSOC] 이메일 알림 발송 실패:', res.status, detail);
+            }
+          }).catch((emailErr) => {
+            console.warn('[SOCSOC] 이메일 알림 발송 네트워크 에러:', emailErr);
           });
-
-          if (timeoutId) clearTimeout(timeoutId);
-
-          let resJson = null;
-          try {
-            resJson = await res.json();
-          } catch (_) {}
-
-          if (res.ok && (!resJson || resJson.success !== false)) {
-            emailSent = true;
-          } else {
-            emailErrorDetail = (resJson && resJson.error) ? resJson.error : `HTTP ${res.status}`;
-            console.warn('[SOCSOC] 이메일 알림 발송 실패:', res.status, emailErrorDetail);
-          }
         } catch (emailErr) {
-          emailErrorDetail = emailErr && emailErr.name === 'AbortError'
-            ? '요청 시간 초과'
-            : (emailErr && emailErr.message ? emailErr.message : '네트워크 오류');
-          console.warn('[SOCSOC] 이메일 알림 발송 네트워크 에러:', emailErr);
+          console.warn('[SOCSOC] 이메일 알림 발송 요청 에러:', emailErr);
         }
 
         // 3. 브라우저 로컬 저장소 백업 보관
@@ -13117,11 +13103,9 @@ function initAuth() {
           localStorage.setItem(localKey, JSON.stringify(existing.slice(0, 50)));
         } catch (e) {}
 
-        // 4. 완료 안내 및 팝업 닫기
+        // 4. DB 저장 확정 즉시 완료 안내 및 팝업 닫기
         closeSampleRequestModal();
-        const successMsg = emailSent
-          ? `'${ingredientName}' 요청(${selectedItems.join(', ')})이 성공적으로 접수되었습니다.`
-          : `'${ingredientName}' 요청(${selectedItems.join(', ')})이 DB에 접수되었습니다. (관리자 메일 알림 전송이 지연되었습니다)`;
+        const successMsg = `'${ingredientName}' 요청(${selectedItems.join(', ')})이 성공적으로 접수되었습니다.`;
         if (typeof showToast === 'function') {
           showToast(successMsg);
         } else {
