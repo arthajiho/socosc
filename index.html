@@ -1157,7 +1157,7 @@
         <!-- Search & Filter Controls -->
         <div class="p-3 sm:p-4 border-b border-slate-200 space-y-3 bg-slate-50/50">
           <div class="relative">
-            <input type="text" id="searchInput" oninput="filterRecipes()" placeholder="처방명, 원료명, 처방번호, 공급사 검색..."
+            <input type="text" id="searchInput" oninput="debouncedFilterRecipes()" placeholder="처방명, 원료명, 처방번호, 공급사 검색..."
               class="w-full pl-9 pr-4 py-2 text-xs bg-white border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
             <svg class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 fill-none stroke-current stroke-2 pointer-events-none" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.35-4.35"></path></svg>
             <button onclick="clearSearch()" id="clearSearchBtn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold">×</button>
@@ -3012,9 +3012,12 @@
   <script>
     const allRecipes = (window.SOCSOC_RECIPES && window.SOCSOC_RECIPES.length) ? window.SOCSOC_RECIPES : [];
 
-    // Helper: 처방 본문(contentHtml)에서 실제 제공사 및 처방코드 자동 정밀 추출
+    // Helper: 처방 본문(contentHtml)에서 실제 제공사 및 처방코드 자동 정밀 추출 (1회 추출 후 캐시)
     function extractRecipeMetadata(recipe) {
       if (!recipe) return { supplier: '속속 (thesocsoc.com)', formulaCode: '-' };
+      if (recipe._metaExtracted) {
+        return { supplier: recipe.supplier, formulaCode: recipe.formulaCode };
+      }
       let supplier = (recipe.supplier || '').trim();
       let formulaCode = (recipe.formulaCode || '').trim();
 
@@ -3042,6 +3045,7 @@
 
       recipe.supplier = supplier;
       recipe.formulaCode = formulaCode;
+      recipe._metaExtracted = true;
       return { supplier, formulaCode };
     }
 
@@ -3101,8 +3105,6 @@
       localStorage.removeItem('socsoc_recipe_views_v2');
       localStorage.removeItem('socsoc_recipe_views');
     } catch (e) {}
-
-    let usersDb = [];
 
     let currentUser = null;
     try {
@@ -3510,24 +3512,10 @@
 
         
 
-function initAuth() {
-      
-
+    function initAuth() {
       // 최고 관리자(socsoc 및 admin) 권한 자동 부여 및 동기화
-      let userDbChanged = false;
-      usersDb.forEach(u => {
-        if (checkIsAdmin(u.username) && u.role !== 'admin') {
-          u.role = 'admin';
-          userDbChanged = true;
-        }
-      });
-
       if (currentUser && checkIsAdmin(currentUser.username) && currentUser.role !== 'admin') {
         currentUser.role = 'admin';
-        userDbChanged = true;
-      }
-
-      if (userDbChanged) {
         saveUsersDb();
       }
 
@@ -4156,11 +4144,41 @@ function initAuth() {
       const mainPane = document.querySelector('#modeExplorer main') || document.querySelector('main');
       if (mainPane) mainPane.scrollTop = 0;
 
-      filterRecipes();
+      // 전체 544개 카드를 재렌더링하지 않고 선택된 카드 스타일만 O(1) 갱신
+      updateSelectedRecipeCardHighlight(recipe.uid);
+    }
+
+    const RECIPE_CARD_BASE_CLASS = 'p-3 rounded-2xl border transition-all cursor-pointer select-none ';
+    const RECIPE_CARD_SELECTED_CLASS = RECIPE_CARD_BASE_CLASS + 'bg-slate-50 border-[#0f2137] shadow-sm ring-1 ring-[#0f2137]';
+    const RECIPE_CARD_NORMAL_CLASS = RECIPE_CARD_BASE_CLASS + 'bg-white border-neutral-200/80 hover:border-slate-300 hover:bg-slate-50';
+
+    function updateSelectedRecipeCardHighlight(selectedUid) {
+      const container = document.getElementById('recipeListContainer');
+      if (!container) return;
+      const prevSelected = container.querySelector('[data-selected="true"]');
+      if (prevSelected && prevSelected.dataset.recipeUid !== String(selectedUid)) {
+        prevSelected.dataset.selected = 'false';
+        prevSelected.className = RECIPE_CARD_NORMAL_CLASS;
+      }
+      const nextSelected = Array.from(container.children).find(el => el.dataset && el.dataset.recipeUid === String(selectedUid));
+      if (nextSelected) {
+        nextSelected.dataset.selected = 'true';
+        nextSelected.className = RECIPE_CARD_SELECTED_CLASS;
+      }
+    }
+
+    let _filterRecipesTimer = null;
+    function debouncedFilterRecipes() {
+      if (_filterRecipesTimer) clearTimeout(_filterRecipesTimer);
+      _filterRecipesTimer = setTimeout(() => {
+        _filterRecipesTimer = null;
+        filterRecipes();
+      }, 120);
     }
 
     function renderRecipeList(recipes) {
       const container = document.getElementById('recipeListContainer');
+      if (!container) return;
       container.innerHTML = '';
 
       if (recipes.length === 0) {
@@ -4172,14 +4190,13 @@ function initAuth() {
         return;
       }
 
+      const frag = document.createDocumentFragment();
       recipes.forEach(r => {
         const isSelected = currentRecipe && (currentRecipe.uid === r.uid);
         const card = document.createElement('div');
-        card.className = `p-3 rounded-2xl border transition-all cursor-pointer select-none ${
-          isSelected 
-            ? 'bg-slate-50 border-[#0f2137] shadow-sm ring-1 ring-[#0f2137]' 
-            : 'bg-white border-neutral-200/80 hover:border-slate-300 hover:bg-slate-50'
-        }`;
+        card.dataset.recipeUid = String(r.uid);
+        card.dataset.selected = isSelected ? 'true' : 'false';
+        card.className = isSelected ? RECIPE_CARD_SELECTED_CLASS : RECIPE_CARD_NORMAL_CLASS;
         
         const catBadgeColor = getCategoryColor(r.category);
         const meta = extractRecipeMetadata(r);
@@ -4208,8 +4225,9 @@ function initAuth() {
             <span class="text-[#0f2137] font-bold">글 읽기 →</span>
           </div>
         `;
-        container.appendChild(card);
+        frag.appendChild(card);
       });
+      container.appendChild(frag);
     }
 
     function selectCategory(cat) {
@@ -4549,6 +4567,7 @@ function initAuth() {
         });
       }
 
+      const calcFrag = document.createDocumentFragment();
       activeFormula.forEach((item, index) => {
         const grams = ((item.percent * batch) / 100).toFixed(2);
         const pNum = parseFloat(item.percent) || 0;
@@ -4782,27 +4801,31 @@ function initAuth() {
           updateCalculationsOnly();
         });
 
-        tbody.appendChild(tr);
+        calcFrag.appendChild(tr);
       });
+      tbody.appendChild(calcFrag);
 
-      tbody.addEventListener('dragover', (e) => {
-        if (draggedRowIndex === null) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-      });
-
-      tbody.addEventListener('drop', (e) => {
-        if (draggedRowIndex === null) return;
-        if (e.target === tbody) {
+      if (!tbody._dragListenersBound) {
+        tbody._dragListenersBound = true;
+        tbody.addEventListener('dragover', (e) => {
+          if (draggedRowIndex === null) return;
           e.preventDefault();
-          const fromIdx = draggedRowIndex;
-          const [movedItem] = activeFormula.splice(fromIdx, 1);
-          activeFormula.push(movedItem);
-          draggedRowIndex = null;
-          renderCalculatorTable();
-          updateCalculationsOnly();
-        }
-      });
+          e.dataTransfer.dropEffect = 'move';
+        });
+
+        tbody.addEventListener('drop', (e) => {
+          if (draggedRowIndex === null) return;
+          if (e.target === tbody) {
+            e.preventDefault();
+            const fromIdx = draggedRowIndex;
+            const [movedItem] = activeFormula.splice(fromIdx, 1);
+            activeFormula.push(movedItem);
+            draggedRowIndex = null;
+            renderCalculatorTable();
+            updateCalculationsOnly();
+          }
+        });
+      }
 
       if (editingPhaseIndex !== null) {
         setTimeout(() => {
@@ -5544,7 +5567,6 @@ function initAuth() {
       if (!area) return;
 
       updateRecipeEditButtonVisibility();
-      filterRecipes();
 
       if (pendingPrintAfterLogin && currentUser) {
         pendingPrintAfterLogin = false;
@@ -5881,23 +5903,6 @@ function initAuth() {
           }
         }
 
-        // 2. 로컬 브라우저 DB(usersDb)에서 일치 유저 검색
-        if (!foundUser) {
-          const matchedLocal = usersDb.find(u => {
-            const uName = (u.name || '').trim();
-            const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-            return uName === nameInput && uPhone === rawPhone;
-          });
-          if (matchedLocal) {
-            foundUser = {
-              username: matchedLocal.username,
-              name: matchedLocal.name,
-              email: matchedLocal.email,
-              createdAt: matchedLocal.createdAt
-            };
-          }
-        }
-
         // 결과 표시
         if (foundUser) {
           const valEl = document.getElementById('foundIdValue');
@@ -6053,22 +6058,6 @@ function initAuth() {
           }
         }
 
-        // 2. 로컬 usersDb 조회
-        if (!verifiedUser) {
-          const matchedLocal = usersDb.find(u => {
-            const uIdMatch = ((u.username || '').toLowerCase() === idInput.toLowerCase() || (u.email || '').toLowerCase() === idInput.toLowerCase());
-            const uNameMatch = (u.name || '').trim().toLowerCase() === nameInput.toLowerCase();
-            let uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-            if (uPhone.startsWith('82') && uPhone.length >= 11) {
-              uPhone = '0' + uPhone.slice(2);
-            }
-            return uIdMatch && uNameMatch && uPhone === inputCleanPhone;
-          });
-          if (matchedLocal) {
-            verifiedUser = matchedLocal;
-          }
-        }
-
         if (verifiedUser) {
           verifiedResetUser = verifiedUser;
           // Step 1 숨기고 Step 2(새 비밀번호 입력창) 표시
@@ -6166,18 +6155,8 @@ function initAuth() {
 
       try {
         const targetUsername = verifiedResetUser.username;
-        let prevPw = '';
 
-        // 1. 기존 로컬 계정 정보 및 이전 비밀번호 확보 (아직 저장하지 않음)
-        let foundInLocal = usersDb.find(u => 
-          (u.username && u.username.toLowerCase() === targetUsername.toLowerCase()) || 
-          (u.email && verifiedResetUser.email && u.email.toLowerCase() === verifiedResetUser.email.toLowerCase())
-        );
-        if (foundInLocal) {
-          prevPw = foundInLocal.password || '';
-        }
-
-        // 2. Supabase Cloud DB 동기화 시도 (다중 경로 적용)
+        // Supabase Cloud DB 동기화 시도 (다중 경로 적용)
         let cloudUpdated = false;
 
         if (sbClient) {
@@ -6236,31 +6215,6 @@ function initAuth() {
           return;
         }
 
-        // 클라우드 동기화 성공(또는 오프라인 로컬 환경) 시에만 로컬 계정 갱신 및 완료 처리
-        if (foundInLocal) {
-          foundInLocal.password = newPw;
-          if (verifiedResetUser.id && (!foundInLocal.id || String(foundInLocal.id).startsWith('local_'))) {
-            foundInLocal.id = verifiedResetUser.id;
-          }
-        } else {
-          foundInLocal = {
-            id: verifiedResetUser.id || ('user_' + Date.now()),
-            username: verifiedResetUser.username,
-            password: newPw,
-            name: verifiedResetUser.name || '',
-            nickname: verifiedResetUser.nickname || verifiedResetUser.name || verifiedResetUser.username,
-            email: verifiedResetUser.email || '',
-            phone: verifiedResetUser.phone || '',
-            companyType: verifiedResetUser.companyType || '제조사',
-            provider: 'normal',
-            role: checkIsAdmin(targetUsername) ? 'admin' : 'member',
-            savedGuides: [],
-            savedFormulas: [],
-            savedAnalyzers: [],
-            createdAt: new Date().toISOString()
-          };
-          usersDb.push(foundInLocal);
-        }
         saveUsersDb();
 
         try {
@@ -6547,7 +6501,6 @@ function initAuth() {
         renderAuthHeader();
         if (currentRecipe) updateSaveGuideRecipeBtnState(currentRecipe);
         updateCategoryPillCounts();
-        filterRecipes();
         showToast(`환영합니다, ${currentUser.nickname || currentUser.name || currentUser.username}님!`);
         if (window._pendingSampleIngredient) {
           const pending = window._pendingSampleIngredient;
@@ -6770,15 +6723,6 @@ function initAuth() {
             return;
           }
 
-          // 로컬 브라우저 캐시(usersDb) 선제 정리: 활성 계정 외 잔존 데이터가 가입을 방해하지 않도록 정리
-          usersDb = usersDb.filter(u => {
-            const matchEmail = normalizedEmail && (u.email || '').trim().toLowerCase() === normalizedEmail;
-            const matchId = normalizedId && (u.username || '').trim().toLowerCase() === normalizedId;
-            const matchPhone = cleanPhone && (u.phone || '').replace(/[^0-9]/g, '') === cleanPhone;
-            return !matchEmail && !matchId && !matchPhone;
-          });
-          saveUsersDb();
-
           // 4. Supabase Auth 계정 생성 / 세션 연결 시도
           // 기존 세션이 브라우저에 남아있을 경우 새 사용자 가입과의 충돌을 방지하기 위해 선제 로그아웃
           try {
@@ -6823,7 +6767,7 @@ function initAuth() {
             if (!res1.error && res1.data?.user) {
               reAuthData = res1.data;
             } else {
-              // 2) 탈퇴 아카이브 또는 로컬 usersDb에 남아있던 이전 비밀번호 후보군 시도
+              // 2) 탈퇴 아카이브에 남아있던 이전 비밀번호 후보군 시도
               let candidatePws = [];
               try {
                 const archive = JSON.parse(localStorage.getItem('socsoc_withdrawn_archive') || '[]');
@@ -6834,11 +6778,6 @@ function initAuth() {
                 });
               } catch (_) {}
 
-              usersDb.forEach(u => {
-                if ((u.email || '').toLowerCase() === normalizedEmail || (u.username || '').toLowerCase() === normalizedId) {
-                  if (u.password) candidatePws.push(u.password);
-                }
-              });
               candidatePws.push('123456');
 
               for (const candPw of candidatePws) {
@@ -7004,10 +6943,6 @@ function initAuth() {
           savedAnalyzers: [],
           createdAt: new Date().toISOString()
         };
-
-        const existIdx = usersDb.findIndex(u => (u.username || '').toLowerCase() === normalizedId);
-        if (existIdx >= 0) usersDb[existIdx] = newUser;
-        else usersDb.push(newUser);
 
         currentUser = newUser;
         if (sbClient) {
@@ -7322,16 +7257,8 @@ function initAuth() {
           }
         }
 
-        // 2. 로컬 브라우저 DB(usersDb)에서 제거 (아이디, ID, 이메일 모두 매칭 제거)
-        usersDb = usersDb.filter(u => {
-          if (targetUsername && (u.username || '').toLowerCase() === targetUsername.toLowerCase()) return false;
-          if (targetId && u.id === targetId) return false;
-          if (targetEmail && (u.email || '').trim().toLowerCase() === targetEmail) return false;
-          return true;
-        });
+        // 2. 세션 완전 초기화
         saveUsersDb();
-
-        // 3. 세션 완전 초기화
         currentUser = null;
         sessionStorage.removeItem(STORAGE_SESSION_KEY);
         localStorage.removeItem(STORAGE_SESSION_KEY);
@@ -8279,6 +8206,7 @@ function initAuth() {
       currentRecipe.specification = specification;
       currentRecipe.etc = etc;
       currentRecipe.isCustomEdited = true;
+      delete currentRecipe._metaExtracted;
       currentRecipe.updatedAt = new Date().toISOString();
       currentRecipe.lastEditor = currentUser ? (currentUser.nickname || currentUser.name || currentUser.username) : '관리자';
 
@@ -10838,51 +10766,85 @@ function initAuth() {
       return null;
     }
 
-    function findIngredientRule(name) {
-      if (!name || !ingredientRules || ingredientRules.length === 0) return null;
+    let _ruleIndexSourceRef = null;
+    let _ruleExactMap = null;
+    let _ruleNormList = null;
+    let _ruleHexMatch = null;
+    let _ruleLookupCache = new Map();
 
-      // 1. 헥산디올 계열 특별 보정 (1,2-헥산다이올, 1,2-헥산디올, 헥산디올, 1,2 헥산디올 등 완벽 매칭)
-      if (typeof isHexanediol === 'function' && isHexanediol(name)) {
-        const hexRule = ingredientRules.find(r => isHexanediol(r.name));
-        if (hexRule) return hexRule;
-      }
+    function _normIngKey(s) {
+      return String(s || '').toLowerCase().replace(/[\s\-_,\.\(\)]+/g, '');
+    }
 
-      const norm = (s) => String(s || '').toLowerCase().replace(/[\s\-_,\.\(\)]+/g, '');
-      const clean = norm(name);
-      if (!clean) return null;
+    function _ensureIngredientRuleIndex() {
+      if (_ruleIndexSourceRef === ingredientRules && _ruleExactMap) return;
+      _ruleIndexSourceRef = ingredientRules;
+      _ruleExactMap = new Map();
+      _ruleNormList = [];
+      _ruleHexMatch = null;
+      _ruleLookupCache = new Map();
 
-      // 1단계: 정확한 일치 (Exact Match) 우선 탐색 (에틸헥실글리세린이 글리세린에 오매칭되는 등의 문제 원천 방지)
       for (const item of ingredientRules) {
-        const targetName = norm(item.name);
-        const targetEn = norm(item.en || item.en_name);
-        if (targetName && clean === targetName) return item;
-        if (targetEn && clean === targetEn) return item;
+        if (!_ruleHexMatch && typeof isHexanediol === 'function' && isHexanediol(item.name)) {
+          _ruleHexMatch = item;
+        }
+        const targetName = _normIngKey(item.name);
+        const targetEn = _normIngKey(item.en || item.en_name);
+        if (targetName && !_ruleExactMap.has(targetName)) _ruleExactMap.set(targetName, item);
+        if (targetEn && !_ruleExactMap.has(targetEn)) _ruleExactMap.set(targetEn, item);
         if (Array.isArray(item.aliases)) {
           for (const a of item.aliases) {
-            if (norm(a) === clean) return item;
+            const normA = _normIngKey(a);
+            if (normA && !_ruleExactMap.has(normA)) _ruleExactMap.set(normA, item);
           }
         }
+        _ruleNormList.push({ item, targetName, targetEn });
+      }
+    }
+
+    function findIngredientRule(name) {
+      if (!name || !ingredientRules || ingredientRules.length === 0) return null;
+      _ensureIngredientRuleIndex();
+
+      // 1. 헥산디올 계열 특별 보정 (1,2-헥산다이올, 1,2-헥산디올, 헥산디올, 1,2 헥산디올 등 완벽 매칭)
+      if (typeof isHexanediol === 'function' && isHexanediol(name) && _ruleHexMatch) {
+        return _ruleHexMatch;
       }
 
-      // 2단계: 최장 부분 일치 (Longest Partial Match) 탐색
+      const clean = _normIngKey(name);
+      if (!clean) return null;
+
+      if (_ruleLookupCache.has(clean)) {
+        return _ruleLookupCache.get(clean);
+      }
+
+      // 1단계: O(1) 정확한 일치 (Exact Match) 우선 탐색
+      const exactHit = _ruleExactMap.get(clean);
+      if (exactHit) {
+        _ruleLookupCache.set(clean, exactHit);
+        return exactHit;
+      }
+
+      // 2단계: 사전 정규화된 목록 기반 최장 부분 일치 (Longest Partial Match) 탐색
       let bestMatch = null;
       let bestLen = 0;
-      for (const item of ingredientRules) {
-        const targetName = norm(item.name);
-        const targetEn = norm(item.en || item.en_name);
-        if (targetName && (clean.includes(targetName) || (clean.length >= 3 && targetName.includes(clean)))) {
+      const allowReversePartial = clean.length >= 3;
+      for (const entry of _ruleNormList) {
+        const { item, targetName, targetEn } = entry;
+        if (targetName && (clean.includes(targetName) || (allowReversePartial && targetName.includes(clean)))) {
           if (targetName.length > bestLen) {
             bestLen = targetName.length;
             bestMatch = item;
           }
         }
-        if (targetEn && (clean.includes(targetEn) || (clean.length >= 3 && targetEn.includes(clean)))) {
+        if (targetEn && (clean.includes(targetEn) || (allowReversePartial && targetEn.includes(clean)))) {
           if (targetEn.length > bestLen) {
             bestLen = targetEn.length;
             bestMatch = item;
           }
         }
       }
+      _ruleLookupCache.set(clean, bestMatch);
       return bestMatch;
     }
 
@@ -11333,6 +11295,8 @@ function initAuth() {
       const filter = filterSel ? filterSel.value : 'all';
       const effectiveCutoff = getEffectiveCutoff();
 
+      const analyzerFrag = document.createDocumentFragment();
+
       analyzerState.ingredients.forEach((item, index) => {
         if (filter !== 'all' && item.role !== filter) return;
 
@@ -11367,7 +11331,7 @@ function initAuth() {
               </div>
             </td>
           `;
-          tbody.appendChild(bannerTr);
+          analyzerFrag.appendChild(bannerTr);
         }
 
         // 개별 성분 행 (실무 편의를 위해 촘촘한 상하 패딩 유지)
@@ -11482,8 +11446,9 @@ function initAuth() {
             `}
           </td>
         `;
-        tbody.appendChild(tr);
+        analyzerFrag.appendChild(tr);
       });
+      tbody.appendChild(analyzerFrag);
 
       updateAnalyzerStats();
       renderAnalyzerPrintReport();
