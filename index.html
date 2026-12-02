@@ -12971,34 +12971,76 @@ function initAuth() {
         created_at: new Date().toISOString()
       };
 
+      const origSubmitHtml = submitBtn ? submitBtn.innerHTML : '';
       if (submitBtn) {
         submitBtn.disabled = true;
         submitBtn.classList.add('opacity-60', 'cursor-not-allowed');
+        submitBtn.innerHTML = '<span>접수 처리 중...</span>';
+      }
+      if (msgEl) {
+        msgEl.className = 'hidden';
+        msgEl.textContent = '';
       }
 
+      let dbErrorDetail = '';
+      let emailSent = false;
+      let emailErrorDetail = '';
+
       try {
-        // 1. Supabase sample_requests 테이블 기록 시도
-        if (typeof sbClient !== 'undefined' && sbClient) {
+        // 1. 반드시 Supabase sample_requests 테이블에 먼저 저장 (실패 시 메일 발송 API를 호출하지 않고 중단)
+        if (typeof sbClient === 'undefined' || !sbClient) {
+          dbErrorDetail = 'Supabase DB 연결이 초기화되지 않았습니다.';
+        } else {
           try {
-            await sbClient.from('sample_requests').insert([payload]);
+            const { error: dbErr } = await sbClient.from('sample_requests').insert([payload]);
+            if (dbErr) {
+              dbErrorDetail = dbErr.message || 'DB 저장 오류';
+              console.error('[SOCSOC] sample_requests 테이블 저장 오류:', dbErr);
+            }
           } catch (err) {
-            console.warn('[SOCSOC] sample_requests 테이블 저장 시도:', err);
+            dbErrorDetail = (err && err.message) ? err.message : 'DB 저장 예외';
+            console.error('[SOCSOC] sample_requests 테이블 저장 예외:', err);
           }
         }
 
-        // 2. 관리자 네이버 이메일 알림 발송 (Nodemailer API 호출)
+        if (dbErrorDetail) {
+          if (msgEl) {
+            msgEl.className = 'text-xs font-semibold p-2.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 block';
+            msgEl.textContent = `DB 저장에 실패하여 요청이 접수되지 않았습니다. 잠시 후 다시 시도해주세요. (${dbErrorDetail})`;
+          }
+          return;
+        }
+
+        // 2. Supabase DB 저장 성공 이후에만 관리자 네이버 이메일 알림 API 호출
         try {
-          fetch('/api/send-sample-email', {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
+
+          const res = await fetch('/api/send-sample-email', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          }).then(res => {
-            if (!res.ok) console.warn('[SOCSOC] 이메일 알림 응답 상태:', res.status);
-          }).catch(emailErr => {
-            console.warn('[SOCSOC] 이메일 알림 발송 네트워크 에러:', emailErr);
+            body: JSON.stringify(payload),
+            signal: controller ? controller.signal : undefined
           });
+
+          if (timeoutId) clearTimeout(timeoutId);
+
+          let resJson = null;
+          try {
+            resJson = await res.json();
+          } catch (_) {}
+
+          if (res.ok && (!resJson || resJson.success !== false)) {
+            emailSent = true;
+          } else {
+            emailErrorDetail = (resJson && resJson.error) ? resJson.error : `HTTP ${res.status}`;
+            console.warn('[SOCSOC] 이메일 알림 발송 실패:', res.status, emailErrorDetail);
+          }
         } catch (emailErr) {
-          console.warn('[SOCSOC] 이메일 알림 발송 요청 에러:', emailErr);
+          emailErrorDetail = emailErr && emailErr.name === 'AbortError'
+            ? '요청 시간 초과'
+            : (emailErr && emailErr.message ? emailErr.message : '네트워크 오류');
+          console.warn('[SOCSOC] 이메일 알림 발송 네트워크 에러:', emailErr);
         }
 
         // 3. 브라우저 로컬 저장소 백업 보관
@@ -13009,9 +13051,11 @@ function initAuth() {
           localStorage.setItem(localKey, JSON.stringify(existing.slice(0, 50)));
         } catch (e) {}
 
-        // 3. 완료 안내 및 팝업 닫기
+        // 4. 완료 안내 및 팝업 닫기
         closeSampleRequestModal();
-        const successMsg = `'${ingredientName}' 요청(${selectedItems.join(', ')})이 성공적으로 접수되었습니다.`;
+        const successMsg = emailSent
+          ? `'${ingredientName}' 요청(${selectedItems.join(', ')})이 성공적으로 접수되었습니다.`
+          : `'${ingredientName}' 요청(${selectedItems.join(', ')})이 DB에 접수되었습니다. (관리자 메일 알림 전송이 지연되었습니다)`;
         if (typeof showToast === 'function') {
           showToast(successMsg);
         } else {
@@ -13027,6 +13071,7 @@ function initAuth() {
         if (submitBtn) {
           submitBtn.disabled = false;
           submitBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+          if (origSubmitHtml) submitBtn.innerHTML = origSubmitHtml;
         }
       }
     }
