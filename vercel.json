@@ -93,6 +93,11 @@
     }
   ],
   "rewrites": [
+    { "source": "/recipes_data.js", "destination": "/blissful-curie/recipes_data.js" },
+    { "source": "/favicon.ico", "destination": "/blissful-curie/favicon.ico" },
+    { "source": "/favicon.png", "destination": "/blissful-curie/favicon.png" },
+    { "source": "/favicon.svg", "destination": "/blissful-curie/favicon.svg" },
+    { "source": "/og-image.png", "destination": "/blissful-curie/og-image.png" },
     { "source": "/((?!api/|.*\\..*).*)", "destination": "/index.html" }
   ]
 }
