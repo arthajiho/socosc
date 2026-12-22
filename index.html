@@ -7028,12 +7028,34 @@
                                    errStr.includes('issued in the future') ||
                                    errStr.includes('pgrst303');
 
-            if (isJwtFutureErr && attempt < jwtRetryDelays.length) {
-              if (submitBtn) {
-                submitBtn.innerHTML = '<span><i class="fa-solid fa-spinner fa-spin mr-1"></i>서버 시간 동기화 중...</span>';
+            if (isJwtFutureErr) {
+              // DB 자동 트리거(on_auth_user_created)가 이미 profiles 행을 생성했는지 anon 키로 즉시 확인
+              try {
+                const verifyRes = await fetch(
+                  `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(authUserId)}&select=id,username`,
+                  {
+                    headers: {
+                      apikey: SUPABASE_ANON_KEY,
+                      Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+                    }
+                  }
+                );
+                if (verifyRes.ok) {
+                  const verifiedRows = await verifyRes.json();
+                  if (Array.isArray(verifiedRows) && verifiedRows.length > 0) {
+                    profErr = null;
+                    break;
+                  }
+                }
+              } catch (_) {}
+
+              if (attempt < jwtRetryDelays.length) {
+                if (submitBtn) {
+                  submitBtn.innerHTML = '<span><i class="fa-solid fa-spinner fa-spin mr-1"></i>서버 시간 동기화 중...</span>';
+                }
+                await new Promise(resolve => setTimeout(resolve, jwtRetryDelays[attempt]));
+                continue;
               }
-              await new Promise(resolve => setTimeout(resolve, jwtRetryDelays[attempt]));
-              continue;
             }
             break;
           }
