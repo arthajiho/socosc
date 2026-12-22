@@ -3450,8 +3450,8 @@
           const isSocsoc1User = (user.email === 'jiho909@naver.com') || ((profData?.username || '').toLowerCase() === 'socsoc1');
           const fetchSyncIds = Array.from(new Set([user.id, profData?.id, isSocsoc1User ? 'dda0abc7-87e1-4234-89a2-bef62288e4fb' : null])).filter(Boolean);
           const [guidesRes, formulasRes] = await Promise.all([
-            sbClient.from('saved_guides').select('id, recipe_uid, title, category, formula_code, supplier, saved_at, created_at').in('user_id', fetchSyncIds).order('saved_at', { ascending: false }).limit(100),
-            sbClient.from('saved_formulas').select('*').in('user_id', fetchSyncIds).order('saved_at', { ascending: false }).limit(100)
+            runWithJwtRetry(() => sbClient.from('saved_guides').select('*').in('user_id', fetchSyncIds).order('saved_at', { ascending: false }).limit(100)),
+            runWithJwtRetry(() => sbClient.from('saved_formulas').select('*').in('user_id', fetchSyncIds).order('saved_at', { ascending: false }).limit(100))
           ]);
 
           let dbAnalyzers = [];
@@ -3481,7 +3481,7 @@
             role: finalRole,
             provider: 'normal',
             savedGuides: dbGuides.map(g => ({
-              uid: g.recipe_uid,
+              uid: String(g.recipe_uid),
               title: g.title,
               category: g.category,
               formulaCode: g.formula_code,
@@ -6448,7 +6448,7 @@
         const isSocsoc1User = (unameLower === 'socsoc1') || (user.id === 'dda0abc7-87e1-4234-89a2-bef62288e4fb');
         const fetchUserIds = Array.from(new Set([user.id, profile.id, isSocsoc1User ? 'dda0abc7-87e1-4234-89a2-bef62288e4fb' : null])).filter(Boolean);
         const fetchVaultData = () => Promise.all([
-          sbClient.from('saved_guides').select('id, recipe_uid, title, category, formula_code, supplier, saved_at, created_at').in('user_id', fetchUserIds).order('saved_at', { ascending: false }).limit(100),
+          sbClient.from('saved_guides').select('*').in('user_id', fetchUserIds).order('saved_at', { ascending: false }).limit(100),
           sbClient.from('saved_formulas').select('*').in('user_id', fetchUserIds).order('saved_at', { ascending: false }).limit(100),
           sbClient.from('saved_analyzers').select('*').in('user_id', fetchUserIds).order('saved_at', { ascending: false }).limit(100)
         ]);
@@ -6483,10 +6483,10 @@
             const seen = new Set();
             const list = [];
             dbGuides.forEach(g => {
-              if (g.recipe_uid && !seen.has(g.recipe_uid)) {
-                seen.add(g.recipe_uid);
+              if (g.recipe_uid && !seen.has(String(g.recipe_uid))) {
+                seen.add(String(g.recipe_uid));
                 list.push({
-                  uid: g.recipe_uid,
+                  uid: String(g.recipe_uid),
                   title: g.title,
                   category: g.category,
                   formulaCode: g.formula_code,
@@ -8616,7 +8616,7 @@
         const fetchIds = Array.from(new Set([targetUserId, currentUser.id, isSocsoc1 ? 'dda0abc7-87e1-4234-89a2-bef62288e4fb' : null])).filter(Boolean);
         const { data, error } = await runWithJwtRetry(() => sbClient
           .from('saved_guides')
-          .select('id, recipe_uid, title, category, formula_code, supplier, saved_at, created_at')
+          .select('*')
           .in('user_id', fetchIds)
           .order('saved_at', { ascending: false })
           .limit(100));
@@ -8624,7 +8624,7 @@
         if (!error && Array.isArray(data)) {
           if (data.length > 0 || (currentUser.savedGuides && currentUser.savedGuides.length === 0)) {
             currentUser.savedGuides = data.map(g => ({
-              uid: g.recipe_uid,
+              uid: String(g.recipe_uid),
               title: g.title,
               category: g.category,
               formulaCode: g.formula_code,
@@ -8634,6 +8634,11 @@
             saveUsersDb();
             renderAuthHeader();
             if (currentRecipe) updateSaveGuideRecipeBtnState(currentRecipe);
+          }
+          const countEl = document.getElementById('vaultCountGuide');
+          if (countEl) countEl.textContent = (currentUser.savedGuides || []).length;
+          if (currentVaultTab === 'guide') {
+            renderSavedGuides();
           }
         }
       } catch (err) {
@@ -8650,7 +8655,7 @@
       if (!currentRecipe) return;
 
       if (!currentUser.savedGuides) currentUser.savedGuides = [];
-      const idx = currentUser.savedGuides.findIndex(item => item.uid === currentRecipe.uid);
+      const idx = currentUser.savedGuides.findIndex(item => String(item.uid) === String(currentRecipe.uid));
 
       if (idx !== -1) {
         // 이미 보관되어 있는 경우: 보관 해제
@@ -8711,7 +8716,7 @@
         return;
       }
 
-      const isSaved = currentUser && currentUser.savedGuides && currentUser.savedGuides.some(g => g.uid === recipe.uid);
+      const isSaved = currentUser && currentUser.savedGuides && currentUser.savedGuides.some(g => String(g.uid) === String(recipe.uid));
 
       if (isSaved) {
         icon.innerHTML = '<svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 20 20"><path d="M5 4a2 2 0 012-2h6a2 2 0 012 2v14l-5-2.5L5 18V4z"></path></svg>';
@@ -9229,10 +9234,12 @@
 
     async function removeGuideRecipeFromVault(uid) {
       if (!currentUser || !currentUser.savedGuides) return;
-      currentUser.savedGuides = currentUser.savedGuides.filter(g => g.uid !== uid);
+      currentUser.savedGuides = currentUser.savedGuides.filter(g => String(g.uid) !== String(uid));
       saveUsersDb();
       renderSavedGuides();
       renderAuthHeader();
+      const countEl = document.getElementById('vaultCountGuide');
+      if (countEl) countEl.textContent = currentUser.savedGuides.length;
       updateSaveGuideRecipeBtnState(currentRecipe);
       showToast('보관함에서 가이드 처방이 삭제되었습니다.');
 
