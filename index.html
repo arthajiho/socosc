@@ -8514,6 +8514,26 @@
       return null;
     }
 
+    // Supabase 일시적 JWT 시계 오차(PGRST303: JWT issued at future) 발생 시 자동 대기 후 재시도 헬퍼
+    async function runWithJwtRetry(queryFn, delays = [1500, 2500]) {
+      let lastRes = null;
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        lastRes = await queryFn();
+        const err = lastRes && lastRes.error;
+        if (!err) return lastRes;
+        const errStr = ((err.message || '') + ' ' + (err.code || '')).toLowerCase();
+        const isJwtFuture = errStr.includes('jwt issued at future') ||
+                            errStr.includes('issued in the future') ||
+                            errStr.includes('pgrst303');
+        if (isJwtFuture && attempt < delays.length) {
+          await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+          continue;
+        }
+        return lastRes;
+      }
+      return lastRes;
+    }
+
     /** 
      * Supabase saved_guides 테이블에 처방 저장 (기존 행 삭제 후 신규 INSERT로 RLS 403 완벽 방지)
      */
@@ -8527,14 +8547,14 @@
         }
 
         // 1. 기존 동일 레코드 삭제 (중복 방지 및 RLS UPDATE 차단 회피)
-        await sbClient
+        await runWithJwtRetry(() => sbClient
           .from('saved_guides')
           .delete()
           .eq('user_id', targetUserId)
-          .eq('recipe_uid', recipe.uid);
+          .eq('recipe_uid', recipe.uid));
 
         // 2. 신규 레코드 삽입 (POST 201 Created)
-        const { error } = await sbClient
+        const { error } = await runWithJwtRetry(() => sbClient
           .from('saved_guides')
           .insert({
             user_id: targetUserId,
@@ -8544,7 +8564,7 @@
             supplier: recipe.supplier || '',
             formula_code: recipe.formulaCode || '',
             saved_at: new Date().toISOString()
-          });
+          }));
 
         if (error) {
           console.error('Supabase cloudSaveGuideRecipe insert error:', error);
@@ -8566,11 +8586,11 @@
         const targetUserId = await ensureSupabaseAuthUser();
         if (!targetUserId) return false;
 
-        const { error } = await sbClient
+        const { error } = await runWithJwtRetry(() => sbClient
           .from('saved_guides')
           .delete()
           .eq('user_id', targetUserId)
-          .eq('recipe_uid', recipeUid);
+          .eq('recipe_uid', recipeUid));
 
         if (error) {
           console.error('Supabase cloudDeleteGuideRecipe error:', error);
@@ -8594,12 +8614,12 @@
 
         const isSocsoc1 = (currentUser?.username || '').toLowerCase() === 'socsoc1';
         const fetchIds = Array.from(new Set([targetUserId, currentUser.id, isSocsoc1 ? 'dda0abc7-87e1-4234-89a2-bef62288e4fb' : null])).filter(Boolean);
-        const { data, error } = await sbClient
+        const { data, error } = await runWithJwtRetry(() => sbClient
           .from('saved_guides')
           .select('id, recipe_uid, title, category, formula_code, supplier, saved_at, created_at')
           .in('user_id', fetchIds)
           .order('saved_at', { ascending: false })
-          .limit(100);
+          .limit(100));
 
         if (!error && Array.isArray(data)) {
           if (data.length > 0 || (currentUser.savedGuides && currentUser.savedGuides.length === 0)) {
@@ -8634,29 +8654,47 @@
 
       if (idx !== -1) {
         // 이미 보관되어 있는 경우: 보관 해제
+        const removedItem = currentUser.savedGuides[idx];
         currentUser.savedGuides.splice(idx, 1);
         saveUsersDb();
         updateSaveGuideRecipeBtnState(currentRecipe);
         renderAuthHeader();
-        showToast('가이드 처방 저장이 해제되었습니다.');
 
-        await cloudDeleteGuideRecipe(currentRecipe.uid);
+        const cloudDeleted = await cloudDeleteGuideRecipe(currentRecipe.uid);
+        if (cloudDeleted) {
+          showToast('가이드 처방 저장이 해제되었습니다.');
+        } else {
+          currentUser.savedGuides.splice(idx, 0, removedItem);
+          saveUsersDb();
+          updateSaveGuideRecipeBtnState(currentRecipe);
+          renderAuthHeader();
+          showToast('클라우드 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        }
       } else {
         // 새로 저장하는 경우
-        currentUser.savedGuides.unshift({
+        const newEntry = {
           uid: currentRecipe.uid,
           title: currentRecipe.title,
           category: currentRecipe.category || 'ETC',
           formulaCode: currentRecipe.formulaCode || '',
           supplier: currentRecipe.supplier || '',
           savedAt: new Date().toISOString()
-        });
+        };
+        currentUser.savedGuides.unshift(newEntry);
         saveUsersDb();
         updateSaveGuideRecipeBtnState(currentRecipe);
         renderAuthHeader();
-        showToast('[연구노트]에 가이드 처방이 저장되었습니다!');
 
-        cloudSaveGuideRecipe(currentRecipe);
+        const cloudSaved = await cloudSaveGuideRecipe(currentRecipe);
+        if (cloudSaved) {
+          showToast('[연구노트]에 가이드 처방이 클라우드에 안전하게 저장되었습니다!');
+        } else {
+          currentUser.savedGuides = currentUser.savedGuides.filter(item => item.uid !== newEntry.uid);
+          saveUsersDb();
+          updateSaveGuideRecipeBtnState(currentRecipe);
+          renderAuthHeader();
+          showToast('클라우드 저장에 실패했습니다. 인터넷 연결 또는 로그인 상태를 확인 후 다시 시도해 주세요.');
+        }
       }
     }
 
@@ -8702,14 +8740,14 @@
         }
 
         // 1. 기존 레코드 삭제 (RLS UPDATE 충돌 회피)
-        await sbClient
+        await runWithJwtRetry(() => sbClient
           .from('saved_formulas')
           .delete()
           .eq('user_id', targetUserId)
-          .eq('id', record.id);
+          .eq('id', record.id));
 
         // 2. 신규 레코드 삽입 (POST 201 Created)
-        const { error } = await sbClient
+        const { error } = await runWithJwtRetry(() => sbClient
           .from('saved_formulas')
           .insert({
             id: record.id,
@@ -8722,7 +8760,7 @@
             },
             total_percent: record.totalPercent || 0,
             saved_at: record.savedAt || new Date().toISOString()
-          });
+          }));
 
         if (error) {
           console.error('Supabase cloudSaveCustomFormula insert error:', error);
@@ -8744,11 +8782,11 @@
         const targetUserId = await ensureSupabaseAuthUser();
         if (!targetUserId) return false;
 
-        const { error } = await sbClient
+        const { error } = await runWithJwtRetry(() => sbClient
           .from('saved_formulas')
           .delete()
           .eq('user_id', targetUserId)
-          .eq('id', id);
+          .eq('id', id));
 
         if (error) {
           console.error('Supabase cloudDeleteCustomFormula error:', error);
@@ -8772,12 +8810,12 @@
 
         const isSocsoc1 = (currentUser?.username || '').toLowerCase() === 'socsoc1';
         const fetchIds = Array.from(new Set([targetUserId, currentUser.id, isSocsoc1 ? 'dda0abc7-87e1-4234-89a2-bef62288e4fb' : null])).filter(Boolean);
-        const { data, error } = await sbClient
+        const { data, error } = await runWithJwtRetry(() => sbClient
           .from('saved_formulas')
           .select('*')
           .in('user_id', fetchIds)
           .order('saved_at', { ascending: false })
-          .limit(100);
+          .limit(100));
 
         if (!error && Array.isArray(data)) {
           if (data.length > 0 || (currentUser.savedFormulas && currentUser.savedFormulas.length === 0)) {
@@ -8820,14 +8858,14 @@
         }
 
         // 1. 기존 레코드 삭제 (RLS UPDATE 충돌 회피)
-        await sbClient
+        await runWithJwtRetry(() => sbClient
           .from('saved_analyzers')
           .delete()
           .eq('user_id', targetUserId)
-          .eq('id', record.id);
+          .eq('id', record.id));
 
         // 2. 신규 레코드 삽입 (POST 201 Created)
-        const { error } = await sbClient
+        const { error } = await runWithJwtRetry(() => sbClient
           .from('saved_analyzers')
           .insert({
             id: record.id,
@@ -8841,7 +8879,7 @@
             total_count: record.totalCount || 0,
             total_sum: record.totalSum || 0,
             saved_at: record.savedAt || new Date().toISOString()
-          });
+          }));
 
         if (error) {
           console.warn('Supabase cloudSaveAnalyzerFormula insert notice:', error.message || error);
@@ -8863,11 +8901,11 @@
         const targetUserId = await ensureSupabaseAuthUser();
         if (!targetUserId) return false;
 
-        const { error } = await sbClient
+        const { error } = await runWithJwtRetry(() => sbClient
           .from('saved_analyzers')
           .delete()
           .eq('user_id', targetUserId)
-          .eq('id', id);
+          .eq('id', id));
 
         if (error) {
           console.warn('Supabase cloudDeleteAnalyzerFormula error:', error);
@@ -8891,12 +8929,12 @@
 
         const isSocsoc1 = (currentUser?.username || '').toLowerCase() === 'socsoc1';
         const fetchIds = Array.from(new Set([targetUserId, currentUser.id, isSocsoc1 ? 'dda0abc7-87e1-4234-89a2-bef62288e4fb' : null])).filter(Boolean);
-        const { data, error } = await sbClient
+        const { data, error } = await runWithJwtRetry(() => sbClient
           .from('saved_analyzers')
           .select('*')
           .in('user_id', fetchIds)
           .order('saved_at', { ascending: false })
-          .limit(100);
+          .limit(100));
 
         if (!error && Array.isArray(data)) {
           if (data.length > 0 || (currentUser.savedAnalyzers && currentUser.savedAnalyzers.length === 0)) {
@@ -8966,9 +9004,13 @@
 
       const cloudSaved = await cloudSaveCustomFormula(newRecord);
       if (cloudSaved) {
-        showToast(`[연구노트]에 "${title}" 처방이 슈퍼베이스 클라우드에 안전하게 저장되었습니다!`);
+        showToast(`[연구노트]에 "${title}" 처방이 클라우드에 안전하게 저장되었습니다!`);
       } else {
-        showToast(`[연구노트]에 "${title}" 처방이 저장되었습니다.`);
+        currentUser.savedFormulas = currentUser.savedFormulas.filter(f => f.id !== newRecord.id);
+        saveUsersDb();
+        renderAuthHeader();
+        if (countEl) countEl.textContent = currentUser.savedFormulas.length;
+        showToast('클라우드 저장에 실패했습니다. 인터넷 연결 또는 로그인 상태를 확인 후 다시 저장해 주세요.');
       }
     }
 
@@ -12906,12 +12948,19 @@
       currentUser.savedAnalyzers.unshift(newRecord);
       saveUsersDb();
       renderAuthHeader();
-      const countAnalyzer = currentUser.savedAnalyzers.length;
       const countEl = document.getElementById('vaultCountAnalyzer');
-      if (countEl) countEl.textContent = countAnalyzer;
-      showToast(`연구노트에 "${title}" 분석 결과가 저장되었습니다!`);
+      if (countEl) countEl.textContent = currentUser.savedAnalyzers.length;
 
-      cloudSaveAnalyzerFormula(newRecord);
+      const cloudSaved = await cloudSaveAnalyzerFormula(newRecord);
+      if (cloudSaved) {
+        showToast(`[연구노트]에 "${title}" 분석 결과가 클라우드에 안전하게 저장되었습니다!`);
+      } else {
+        currentUser.savedAnalyzers = currentUser.savedAnalyzers.filter(a => a.id !== newRecord.id);
+        saveUsersDb();
+        renderAuthHeader();
+        if (countEl) countEl.textContent = currentUser.savedAnalyzers.length;
+        showToast('클라우드 저장에 실패했습니다. 인터넷 연결 또는 로그인 상태를 확인 후 다시 저장해 주세요.');
+      }
     }
 
     
