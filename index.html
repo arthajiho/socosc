@@ -2089,28 +2089,28 @@
       <!-- ================= FORM: SIGN UP ================= -->
       <div id="authViewSignup" class="hidden p-5 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
         <!-- Normal Signup Form -->
-        <form onsubmit="handleNormalSignup(event)" oninput="document.getElementById('signupErrorMessage')?.classList.add('hidden')" class="space-y-3">
+        <form onsubmit="handleNormalSignup(event)" oninput="document.getElementById('signupErrorMessage')?.classList.add('hidden')" autocomplete="off" class="space-y-3">
           <!-- ID -->
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">
               아이디 <span class="text-rose-500">*</span>
               <span class="text-slate-400 font-normal text-[11px] ml-1">(영문 또는 영문+숫자 4~16자)</span>
             </label>
-            <input type="text" id="signupIdInput" required maxlength="16" placeholder="아이디 입력"
+            <input type="text" id="signupIdInput" required maxlength="16" autocomplete="off" placeholder="아이디 입력"
               class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
           </div>
 
           <!-- Password 1 -->
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">비밀번호 <span class="text-rose-500">*</span></label>
-            <input type="password" id="signupPwInput" required oninput="validatePasswordMatch()" placeholder="6자 이상 비밀번호"
+            <input type="password" id="signupPwInput" required autocomplete="new-password" oninput="validatePasswordMatch()" placeholder="6자 이상 비밀번호"
               class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
           </div>
 
           <!-- Password 2 (Mismatch Prevention) -->
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">비밀번호 확인 <span class="text-rose-500">*</span></label>
-            <input type="password" id="signupPwCfmInput" required oninput="validatePasswordMatch()" placeholder="비밀번호를 한 번 더 입력하세요"
+            <input type="password" id="signupPwCfmInput" required autocomplete="new-password" oninput="validatePasswordMatch()" placeholder="비밀번호를 한 번 더 입력하세요"
               class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
             <p id="pwMatchMessage" class="hidden text-[11px] mt-1 font-medium"></p>
           </div>
@@ -2118,7 +2118,7 @@
           <!-- Name -->
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">이름 (실명) <span class="text-rose-500">*</span></label>
-            <input type="text" id="signupNameInput" required maxlength="30" placeholder="이름 입력"
+            <input type="text" id="signupNameInput" required maxlength="30" autocomplete="name" placeholder="이름 입력"
               class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
           </div>
 
@@ -2128,14 +2128,14 @@
               닉네임 <span class="text-rose-500">*</span>
               <span class="text-slate-400 font-normal text-[11px] ml-1">(한글, 영문, 숫자만 가능)</span>
             </label>
-            <input type="text" id="signupNicknameInput" required maxlength="20" placeholder="닉네임 입력 (한글, 영문, 숫자)"
+            <input type="text" id="signupNicknameInput" required maxlength="20" autocomplete="off" placeholder="닉네임 입력 (한글, 영문, 숫자)"
               class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
           </div>
 
           <!-- Email -->
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">이메일 주소 <span class="text-rose-500">*</span></label>
-            <input type="email" id="signupEmailInput" required placeholder="socsoc_contact@naver.com"
+            <input type="email" id="signupEmailInput" required autocomplete="off" placeholder="example@company.com"
               class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
           </div>
 
@@ -3118,8 +3118,8 @@
     const STORAGE_USERS_KEY = 'socsoc_users_db';
     const STORAGE_SESSION_KEY = 'socsoc_current_user';
 
-    // 최고 관리자 계정 목록 (기본 관리자 admin 및 사용자 지정 socsoc)
-    const ADMIN_USERNAMES = ['admin', 'socsoc', 'thesocsoc', 'socsoc_contact@naver.com', 'socsoc-contact@naver.com', 'thesocsoc@naver.com'];
+    // 최고 관리자 계정 목록 (기본 관리자 admin, socsoc 및 공식 관리자 이메일만 보호)
+    const ADMIN_USERNAMES = ['admin', 'socsoc', 'thesocsoc', 'socsoc_contact@naver.com'];
     function checkIsAdmin(val) {
       if (!val) return false;
       const str = String(val).trim().toLowerCase();
@@ -6691,11 +6691,61 @@
 
       const normalizedId = id.toLowerCase();
 
-      // 2. 관리자 계정 보호
-      const isTargetAdmin = checkIsAdmin(normalizedId) || checkIsAdmin(normalizedEmail);
-      if (isTargetAdmin) {
-        showSignupError('최고 관리자(admin, socsoc) 계정은 가입할 수 없습니다.', idEl);
+      // 2. 관리자 계정 보호 (아이디/이메일 구분 안내)
+      if (checkIsAdmin(normalizedId)) {
+        showSignupError('관리자 예약 아이디(admin, socsoc, thesocsoc)는 가입할 수 없습니다. 다른 아이디를 입력해주세요.', idEl);
         return;
+      }
+      if (checkIsAdmin(normalizedEmail)) {
+        showSignupError('관리자 전용 이메일 주소는 일반 회원가입에 사용할 수 없습니다. 다른 이메일을 입력해주세요.', emailEl);
+        return;
+      }
+
+      function formatSignupAuthError(errObj) {
+        const rawMsg = (errObj && errObj.message) ? String(errObj.message) : '';
+        const lower = rawMsg.toLowerCase();
+        const code = (errObj && errObj.code) ? String(errObj.code).toLowerCase() : '';
+        const status = errObj && errObj.status;
+
+        // 1) 보안 쿨다운 시간 오류 (예: For security purposes, you can only request this after 56 seconds.)
+        if (lower.includes('only request this after') || lower.includes('security purposes')) {
+          const secMatch = rawMsg.match(/after\s+(\d+)\s*second/i);
+          const waitText = secMatch ? `약 ${secMatch[1]}초` : '약 1분';
+          return `보안상 짧은 시간 내 중복 요청이 제한되었습니다. ${waitText} 후에 다시 시도해주세요.`;
+        }
+
+        // 2) 이메일 발송 / 가입 요청 한도 초과 (Rate Limit / 429)
+        if (
+          status === 429 ||
+          lower.includes('rate limit') ||
+          lower.includes('too many requests') ||
+          code.includes('rate_limit')
+        ) {
+          return '현재 회원가입 요청 한도를 초과했습니다. 잠시 후(1~2분 뒤) 다시 시도해주세요.';
+        }
+
+        // 3) 이미 가입된 이메일
+        if (
+          lower.includes('already registered') ||
+          lower.includes('already exists') ||
+          lower.includes('email exists') ||
+          code === 'user_already_exists'
+        ) {
+          return '이미 가입 이력이 있는 이메일 주소입니다. 기존 계정으로 로그인하거나 다른 이메일을 사용해주세요.';
+        }
+
+        // 4) 비밀번호/이메일 형식 오류
+        if (lower.includes('invalid') && lower.includes('email')) {
+          return '올바른 이메일 주소 형식이 아닙니다. 이메일을 다시 확인해주세요.';
+        }
+        if (lower.includes('password') || code === 'weak_password') {
+          return '비밀번호 규칙이 올바르지 않습니다. (최소 6자 이상 입력해주세요.)';
+        }
+        if (code === 'signup_disabled' || lower.includes('signups not allowed')) {
+          return '현재 회원가입이 일시 중단되어 있습니다. 관리자에게 문의해주세요.';
+        }
+
+        return rawMsg || '회원가입 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
       }
 
       if (submitBtn) {
@@ -6781,22 +6831,36 @@
             }
           });
 
-          // Supabase Auth에 이미 이메일이 등록되어 있는 경우 (이전에 탈퇴했던 계정 잔존 등)
+          // 시간 제한(쿨다운 / Rate Limit) 에러는 추가 요청 없이 즉시 한글 안내 후 종료
+          const authErrLower = (authErr && authErr.message) ? authErr.message.toLowerCase() : '';
+          const isRateOrTimeLimit = authErr && (
+            authErr.status === 429 ||
+            authErrLower.includes('only request this after') ||
+            authErrLower.includes('security purposes') ||
+            authErrLower.includes('rate limit') ||
+            authErrLower.includes('too many requests')
+          );
+
+          if (isRateOrTimeLimit) {
+            showSignupError(formatSignupAuthError(authErr), emailEl);
+            return;
+          }
+
+          // Supabase Auth에 이미 이메일이 등록되어 있는 경우 (기존 가입자 또는 탈퇴 잔존 계정)
           const isSupabaseAuthConflict = authErr ? (
-            (authErr.message || '').toLowerCase().includes('already registered') ||
-            (authErr.message || '').toLowerCase().includes('already exists') ||
-            (authErr.message || '').toLowerCase().includes('user already registered') ||
-            (authErr.message || '').toLowerCase().includes('email exists') ||
+            authErrLower.includes('already registered') ||
+            authErrLower.includes('already exists') ||
+            authErrLower.includes('user already registered') ||
+            authErrLower.includes('email exists') ||
             authErr.code === 'user_already_exists'
           ) : (
             authData?.user && Array.isArray(authData.user.identities) && authData.user.identities.length === 0
           );
 
           if (isSupabaseAuthConflict) {
-            // 탈퇴 계정 재가입 처리: 비밀번호로 로그인 및 새 비밀번호/메타데이터 갱신 시도
+            // 탈퇴 잔존 계정 여부 확인: 동일 비밀번호(또는 본인 브라우저 탈퇴 기록)로 재인증 시에만 복구 허용
             let reAuthData = null;
 
-            // 1) 사용자가 입력한 현재 비밀번호로 로그인 시도
             const res1 = await sbClient.auth.signInWithPassword({
               email: normalizedEmail,
               password: pw
@@ -6805,21 +6869,17 @@
             if (!res1.error && res1.data?.user) {
               reAuthData = res1.data;
             } else {
-              // 2) 탈퇴 아카이브에 남아있던 이전 비밀번호 후보군 시도
               let candidatePws = [];
               try {
                 const archive = JSON.parse(localStorage.getItem('socsoc_withdrawn_archive') || '[]');
                 archive.forEach(a => {
-                  if (a.email === normalizedEmail || a.username === normalizedId) {
-                    if (a.password) candidatePws.push(a.password);
+                  if (a.email === normalizedEmail && a.password && a.password !== pw) {
+                    candidatePws.push(a.password);
                   }
                 });
               } catch (_) {}
 
-              candidatePws.push('123456');
-
               for (const candPw of candidatePws) {
-                if (!candPw || candPw === pw) continue;
                 try {
                   const res2 = await sbClient.auth.signInWithPassword({
                     email: normalizedEmail,
@@ -6837,6 +6897,31 @@
             }
 
             if (reAuthData && reAuthData.user) {
+              // 실제 활성 계정의 프로필이 이미 존재하는지 확인 (기존 회원 계정 덮어쓰기 방지)
+              let existingActiveProfile = null;
+              try {
+                const { data: ownProf } = await sbClient
+                  .from('profiles')
+                  .select('id, username, role, email')
+                  .eq('id', reAuthData.user.id)
+                  .maybeSingle();
+
+                if (ownProf) {
+                  const isOwnWithdrawn = (ownProf.username || '').startsWith('withdrawn_') ||
+                                         ownProf.role === 'withdrawn' ||
+                                         (ownProf.email || '').includes('@deleted.local');
+                  if (!isOwnWithdrawn) {
+                    existingActiveProfile = ownProf;
+                  }
+                }
+              } catch (_) {}
+
+              if (existingActiveProfile) {
+                try { await sbClient.auth.signOut(); } catch (_) {}
+                showSignupError('이미 가입된 이메일 주소입니다. 기존 계정으로 로그인하거나 아이디/비밀번호 찾기를 이용해주세요.', emailEl);
+                return;
+              }
+
               authData = reAuthData;
               authErr = null;
               authUserId = reAuthData.user.id;
@@ -6854,41 +6939,12 @@
                 });
               } catch (_) {}
             } else {
-              // 3) 탈퇴 계정의 잔존 이메일이지만 이전 비밀번호와 다른 경우:
-              // 가입을 차단하지 않고 고유 인증 식별자(UUID)를 신규 생성하여 100% 정상 가입을 보장
-              const aliasAuthEmail = `${normalizedId}@thesocsoc.auth`;
-              const { data: aliasData, error: aliasErr } = await sbClient.auth.signUp({
-                email: aliasAuthEmail,
-                password: pw,
-                options: {
-                  data: {
-                    username: id,
-                    name: name,
-                    nickname: nickname,
-                    phone: formattedPhone,
-                    company_type: companyType,
-                    real_email: normalizedEmail
-                  }
-                }
-              });
-
-              if (!aliasErr && aliasData?.user) {
-                authData = aliasData;
-                authErr = null;
-                authUserId = aliasData.user.id;
-              } else {
-                showSignupError('인증 계정 생성 실패: ' + (aliasErr?.message || authErr?.message), emailEl);
-                return;
-              }
+              // 불필요한 2차 signUp(@thesocsoc.auth) 호출을 제거하여 Rate Limit 및 이중 오류 원천 차단
+              showSignupError('이미 가입 이력이 있는 이메일 주소입니다. 기존 계정으로 로그인하시거나, 탈퇴 후 재가입인 경우 다른 이메일 주소를 사용해주세요.', emailEl);
+              return;
             }
           } else if (authErr) {
-            let userMsg = authErr.message || '인증 계정 생성 실패';
-            if (userMsg.toLowerCase().includes('rate limit')) {
-              userMsg = '이메일 가입 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.';
-            } else if (userMsg.toLowerCase().includes('password')) {
-              userMsg = '비밀번호 규칙이 올바르지 않습니다. (최소 6자 이상)';
-            }
-            showSignupError('회원가입 실패: ' + userMsg, emailEl);
+            showSignupError('회원가입 실패: ' + formatSignupAuthError(authErr), emailEl);
             return;
           }
 
@@ -7556,26 +7612,7 @@
               }
             }
 
-            // 고유 아이디 기반 Auth 계정(${currentUser.username}@thesocsoc.auth) 비밀번호도 함께 갱신하여 어디서든 로그인 영구 보장
-            try {
-              const { data: vSignData, error: vSignErr } = await sbClient.auth.signUp({
-                email: virtualAuthEmail,
-                password: targetNewPw,
-                options: { data: { username: currentUser.username } }
-              });
-              if (!vSignErr && vSignData?.user) {
-                cloudPwUpdated = true;
-              } else if (vSignErr && (vSignErr.message || "").toLowerCase().includes("already")) {
-                const vLog = await sbClient.auth.signInWithPassword({
-                  email: virtualAuthEmail,
-                  password: targetCurrentPw
-                });
-                if (!vLog.error && vLog.data?.session) {
-                  await sbClient.auth.updateUser({ password: targetNewPw });
-                  cloudPwUpdated = true;
-                }
-              }
-            } catch (_) {}
+            // (참고) 마이페이지 비밀번호 변경 시 불필요한 가상 계정 signUp 호출 제거 (Supabase 가입 Rate Limit 소모 방지)
 
             // RPC 백업 호출 (슈퍼베이스 내부 reset_user_password 동기화)
             try {
