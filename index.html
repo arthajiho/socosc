@@ -8692,7 +8692,7 @@
 
         const cloudSaved = await cloudSaveGuideRecipe(currentRecipe);
         if (cloudSaved) {
-          showToast('[연구노트]에 가이드 처방이 클라우드에 안전하게 저장되었습니다!');
+          showToast('연구노트에 저장되었습니다.');
         } else {
           currentUser.savedGuides = currentUser.savedGuides.filter(item => item.uid !== newEntry.uid);
           saveUsersDb();
@@ -9009,7 +9009,7 @@
 
       const cloudSaved = await cloudSaveCustomFormula(newRecord);
       if (cloudSaved) {
-        showToast(`[연구노트]에 "${title}" 처방이 클라우드에 안전하게 저장되었습니다!`);
+        showToast('연구노트에 저장되었습니다.');
       } else {
         currentUser.savedFormulas = currentUser.savedFormulas.filter(f => f.id !== newRecord.id);
         saveUsersDb();
@@ -12960,7 +12960,7 @@
 
       const cloudSaved = await cloudSaveAnalyzerFormula(newRecord);
       if (cloudSaved) {
-        showToast(`[연구노트]에 "${title}" 분석 결과가 클라우드에 안전하게 저장되었습니다!`);
+        showToast('연구노트에 저장되었습니다.');
       } else {
         currentUser.savedAnalyzers = currentUser.savedAnalyzers.filter(a => a.id !== newRecord.id);
         saveUsersDb();
