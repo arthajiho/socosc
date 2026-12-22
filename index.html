@@ -6447,11 +6447,20 @@
         // 4. 슈퍼베이스 클라우드에서 최신 저장 처방(가이드, 연구처방, 분석기) 로드
         const isSocsoc1User = (unameLower === 'socsoc1') || (user.id === 'dda0abc7-87e1-4234-89a2-bef62288e4fb');
         const fetchUserIds = Array.from(new Set([user.id, profile.id, isSocsoc1User ? 'dda0abc7-87e1-4234-89a2-bef62288e4fb' : null])).filter(Boolean);
-        const [guidesRes, formulasRes, analyzersRes] = await Promise.all([
+        const fetchVaultData = () => Promise.all([
           sbClient.from('saved_guides').select('id, recipe_uid, title, category, formula_code, supplier, saved_at, created_at').in('user_id', fetchUserIds).order('saved_at', { ascending: false }).limit(100),
           sbClient.from('saved_formulas').select('*').in('user_id', fetchUserIds).order('saved_at', { ascending: false }).limit(100),
           sbClient.from('saved_analyzers').select('*').in('user_id', fetchUserIds).order('saved_at', { ascending: false }).limit(100)
         ]);
+        let [guidesRes, formulasRes, analyzersRes] = await fetchVaultData();
+        const hasJwtSkewErr = [guidesRes, formulasRes, analyzersRes].some(r => {
+          const t = ((r?.error?.message || '') + ' ' + (r?.error?.code || '')).toLowerCase();
+          return t.includes('jwt issued at future') || t.includes('pgrst303');
+        });
+        if (hasJwtSkewErr) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          [guidesRes, formulasRes, analyzersRes] = await fetchVaultData();
+        }
 
         const dbGuides = guidesRes.data || [];
         const dbFormulas = formulasRes.data || [];
@@ -6995,6 +7004,7 @@
           } catch (_) {}
 
           // 5. profiles 테이블에 사용자 프로필 저장 (upsert)
+          // Supabase Auth(GoTrue)와 PostgREST 서버 간 미세 시계 오차(PGRST303: JWT issued at future) 발생 시 자동 대기 후 재시도
           const profileRow = {
             id: authUserId,
             username: id,
@@ -7006,15 +7016,38 @@
             role: checkIsAdmin(id) ? 'admin' : 'member'
           };
 
-          const { error: profErr } = await sbClient.from('profiles').upsert(profileRow);
+          let profErr = null;
+          const jwtRetryDelays = [1500, 2500, 4000];
+          for (let attempt = 0; attempt <= jwtRetryDelays.length; attempt++) {
+            const { error: tryErr } = await sbClient.from('profiles').upsert(profileRow);
+            profErr = tryErr;
+            if (!profErr) break;
+
+            const errStr = ((profErr.message || '') + ' ' + (profErr.code || '')).toLowerCase();
+            const isJwtFutureErr = errStr.includes('jwt issued at future') ||
+                                   errStr.includes('issued in the future') ||
+                                   errStr.includes('pgrst303');
+
+            if (isJwtFutureErr && attempt < jwtRetryDelays.length) {
+              if (submitBtn) {
+                submitBtn.innerHTML = '<span><i class="fa-solid fa-spinner fa-spin mr-1"></i>서버 시간 동기화 중...</span>';
+              }
+              await new Promise(resolve => setTimeout(resolve, jwtRetryDelays[attempt]));
+              continue;
+            }
+            break;
+          }
 
           // 단일 Auth 계정 원칙: 회원은 오직 단 하나의 불변 슈퍼베이스 UID만 유지
 
           if (profErr) {
             console.error('Supabase profile upsert error:', profErr);
+            const profErrLower = ((profErr.message || '') + ' ' + (profErr.code || '')).toLowerCase();
             let pMsg = profErr.message || '프로필 데이터베이스 동기화에 실패했습니다.';
             if (profErr.code === '23505') {
               pMsg = '이미 존재하는 아이디 또는 이메일입니다.';
+            } else if (profErrLower.includes('jwt issued at future') || profErrLower.includes('pgrst303')) {
+              pMsg = '서버 시간 동기화 지연이 발생했습니다. 몇 초 후 방금 입력하신 아이디로 로그인해 주세요.';
             }
             showSignupError('회원가입 실패 (슈퍼베이스): ' + pMsg);
             return;
